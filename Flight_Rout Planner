@@ -1,0 +1,238 @@
+import matplotlib.pyplot as plt
+import numpy as np
+from ipywidgets import widgets, Layout
+from IPython.display import display, clear_output
+
+INF = float('inf')
+
+cities = []
+graph = []
+next_node = []
+
+# ----------------------------
+# Graph Setup
+# ----------------------------
+def update_graph():
+    global graph, next_node
+    n = len(cities)
+    
+    new_graph = [[INF]*n for _ in range(n)]
+    next_node = [[None]*n for _ in range(n)]
+    
+    for i in range(n):
+        new_graph[i][i] = 0
+    
+    for i in range(len(graph)):
+        for j in range(len(graph)):
+            new_graph[i][j] = graph[i][j]
+    
+    graph = new_graph
+
+# ----------------------------
+# Floyd Warshall + Path
+# ----------------------------
+def floyd_warshall():
+    n = len(graph)
+    dist = [row[:] for row in graph]
+    
+    global next_node
+    for i in range(n):
+        for j in range(n):
+            if graph[i][j] != INF:
+                next_node[i][j] = j
+    
+    for k in range(n):
+        for i in range(n):
+            for j in range(n):
+                if dist[i][k] + dist[k][j] < dist[i][j]:
+                    dist[i][j] = dist[i][k] + dist[k][j]
+                    next_node[i][j] = next_node[i][k]
+    
+    return dist
+
+def get_path(u, v):
+    if next_node[u][v] is None:
+        return []
+    path = [cities[u]]
+    while u != v:
+        u = next_node[u][v]
+        path.append(cities[u])
+    return path
+
+# ----------------------------
+# Output Box (Styled)
+# ----------------------------
+output = widgets.Output(layout={
+    'border': '2px solid #4CAF50',
+    'padding': '10px',
+    'height': '120px',
+    'overflow_y': 'auto'
+})
+
+def log(msg):
+    with output:
+        print(msg)
+
+# ----------------------------
+# UI Functions
+# ----------------------------
+def add_city(b):
+    city = city_input.value.strip()
+    if not city:
+        log("Enter a valid city name")
+        return
+    
+    if city in cities:
+        log("City already exists")
+        return
+    
+    cities.append(city)
+    update_graph()
+    city_input.value = ""
+    refresh_dropdowns()
+    log(f"City added: {city}")
+
+def refresh_dropdowns():
+    from_dd.options = cities
+    to_dd.options = cities
+    src_dd.options = cities
+    dst_dd.options = cities
+
+def add_route(b):
+    try:
+        if from_dd.value == to_dd.value:
+            log("Source and destination cannot be same")
+            return
+        
+        i = cities.index(from_dd.value)
+        j = cities.index(to_dd.value)
+        cost = float(cost_input.value)
+        
+        if cost < 0:
+            log("Cost must be positive")
+            return
+        
+        graph[i][j] = cost
+        log(f"Route: {from_dd.value} -> {to_dd.value} = {cost}")
+        
+    except Exception as e:
+        log(f"Error: {e}")
+
+def compute_path(b):
+    output.clear_output()
+    
+    if len(cities) < 2:
+        log("Add at least 2 cities")
+        return
+    
+    if src_dd.value == dst_dd.value:
+        log("Choose different source and destination")
+        return
+    
+    dist = floyd_warshall()
+    
+    u = cities.index(src_dd.value)
+    v = cities.index(dst_dd.value)
+    
+    path = get_path(u, v)
+    
+    if not path:
+        log("No route available")
+        return
+    
+    log("Shortest Path:")
+    log(" -> ".join(path))
+    log(f"Total Cost: {dist[u][v]}")
+    
+    draw_graph(path)
+
+# ----------------------------
+# Visualization
+# ----------------------------
+def draw_graph(highlight_path=None):
+    plt.figure(figsize=(6,6))
+    n = len(cities)
+    
+    angles = np.linspace(0, 2*np.pi, n, endpoint=False)
+    pos = {i: (np.cos(a), np.sin(a)) for i, a in enumerate(angles)}
+    
+    highlighted_edges = []
+    if highlight_path:
+        highlighted_edges = list(zip(highlight_path, highlight_path[1:]))
+    
+    for i in range(n):
+        for j in range(n):
+            if graph[i][j] != INF and i != j:
+                x1, y1 = pos[i]
+                x2, y2 = pos[j]
+                
+                if (cities[i], cities[j]) in highlighted_edges:
+                    plt.plot([x1, x2], [y1, y2], linewidth=3)
+                else:
+                    plt.plot([x1, x2], [y1, y2], linestyle='dashed')
+                
+                plt.text((x1+x2)/2, (y1+y2)/2, str(graph[i][j]))
+    
+    # Nodes
+    for i, (x, y) in pos.items():
+        plt.scatter(x, y, s=300)
+        plt.text(x, y, cities[i], ha='center', va='center', color='white')
+    
+    plt.title("Flight Network", fontsize=14)
+    plt.axis('off')
+    plt.show()
+
+# ----------------------------
+# Styled Widgets
+# ----------------------------
+style = {'description_width': 'initial'}
+
+city_input = widgets.Text(
+    placeholder="Enter city",
+    layout=Layout(width='200px')
+)
+
+add_city_btn = widgets.Button(
+    description="Add City",
+    button_style='success'
+)
+
+from_dd = widgets.Dropdown(description="From", options=[], style=style)
+to_dd = widgets.Dropdown(description="To", options=[], style=style)
+
+cost_input = widgets.FloatText(description="Cost", style=style)
+
+add_route_btn = widgets.Button(
+    description="Add Route",
+    button_style='info'
+)
+
+src_dd = widgets.Dropdown(description="Source", options=[], style=style)
+dst_dd = widgets.Dropdown(description="Destination", options=[], style=style)
+
+compute_btn = widgets.Button(
+    description="Find Best Route",
+    button_style='warning'
+)
+
+# Bind
+add_city_btn.on_click(add_city)
+add_route_btn.on_click(add_route)
+compute_btn.on_click(compute_path)
+
+# ----------------------------
+# Layout UI
+# ----------------------------
+title = widgets.HTML("<h2 style='color:#4CAF50;'>Flight Route Planner</h2>")
+
+ui = widgets.VBox([
+    title,
+    widgets.HBox([city_input, add_city_btn]),
+    widgets.HBox([from_dd, to_dd, cost_input, add_route_btn]),
+    widgets.HBox([src_dd, dst_dd, compute_btn]),
+    output
+])
+
+display(ui)
+
+
